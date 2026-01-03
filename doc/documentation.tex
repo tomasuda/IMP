@@ -1,0 +1,257 @@
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage[slovak]{babel}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{geometry}
+\usepackage{xcolor}
+\usepackage{float}
+\geometry{a4paper, margin=1in}
+
+\title{Digitálne FM rádio na platforme ESP32}
+\author{xsudato00}
+\date{December 2025}
+
+\begin{document}
+
+\maketitle
+
+\section{Úvod}
+Hlavným cieľom projektu je návrh a realizácia digitálneho FM rádia
+laditeľného v pásme 76--108~MHz .
+Rádio využíva čip RDA5807M pre príjem FM signálu, OLED displej na zobrazenie
+informácií a rotačný enkodér KY-040 pre intuitívne ovládanie.
+
+Systém podporuje všetky základné funkcie moderného FM rádia vrátane:
+\begin{itemize}
+    \item Manuálne a automatické ladenie staníc
+    \item Príjem a zobrazenie názvu stanice pomocou RDS
+    \item Ukladanie obľúbených staníc do EEPROM pamäte
+    \item Viacrežimové ovládanie pomocou jedného enkodéra
+    \item Zobrazenie sily signálu (RSSI) a hlasitosti
+\end{itemize}
+
+Ovládanie je realizované kombináciou otáčania a stláčania rotačného enkodéra,
+čo umožňuje jednoduché užívateľské rozhranie.
+
+\section{Návrh riešenia}
+
+\subsection{Hardvérový návrh}
+Projekt je realizovaný na vývojovej doske Wemos D1 R32 založenej na
+mikrokontroléri ESP32.
+\newline Použité hardvérové komponenty :
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Komponent} & \textbf{Typ} & \textbf{Použitie} \\ \hline
+FM prijímač & RDA5807M & Príjem FM signálu a RDS dát \\ \hline
+Displej & SSD1306 0.96" SPI OLED & Zobrazenie informácií \\ \hline
+Audio zosilňovač & PAM8407 & Zosilnenie audio signálu \\ \hline
+Ovládací prvok & KY-040 rotačný enkodér & Navigácia v menu \\ \hline
+Reproduktory &  & Prehrávanie zvuku \\ \hline
+\end{tabular}
+\caption{Použité hardvérové komponenty}
+\end{table}
+
+\subsubsection{Zapojenie a pripojenie}
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Komponent} & \textbf{Pin ESP32} & \textbf{Funkcia} \\ \hline
+RDA5807M (I2C) & GPIO 21 (SDA), GPIO 22 (SCL) & Komunikácia s FM prijímačom \\ \hline
+KY-040 (enkodér) & GPIO 4 (CLK), GPIO 25 (DT), GPIO 26 (SW) & Ovládanie a navigácia \\ \hline
+OLED (SPI) & GPIO 23 (MOSI), GPIO 18 (SCLK) & Prenos dát \\ \hline
+OLED (SPI) & GPIO 5 (CS), GPIO 27 (DC), GPIO 17 (RESET) & Riadenie displeja \\ \hline
+\end{tabular}
+\caption{Rozloženie pinov ESP32}
+\end{table}
+
+\subsection{Softvérový návrh}
+Projekt bol implementovaný vo vývojovom prostredí Arduino IDE
+s využitím programovacieho jazyka C++. Štruktúra projektu pozostáva z
+niekoľkých vzájomne prepojených modulov:
+
+
+
+\subsubsection{Hlavný programový modul(fm\_radio\_proj.ino)}
+Obsahuje funkcie \texttt{setup()} a \texttt{loop()}, riadi inicializáciu,
+hlavnú slučku programu a zobrazovanie informácií na displeji. Implementuje
+časovač pre periodickú aktualizáciu displeja a watchdog systém pre
+automatický návrat do základného režimu po nečinnosti užívateľa.
+\newline 
+Použité knižnice Adafruit\_SSD1306,Adafruit\_GFX,SPI,Arduino.
+\subsubsection{Modul rádia (radio.ino)}
+Zabezpečuje komunikáciu s čipom RDA5807M cez I2C rozhranie. Hlavné funkcie:
+\begin{itemize}
+    \item Inicializácia a konfigurácia FM prijímača
+    \item Ladenie frekvencie s krokom 100 kHz
+    \item Získavanie a spracovanie RDS informácií
+    \item Nastavovanie hlasitosti
+    \item Čítanie sily signálu (RSSI)
+\end{itemize}
+Použité knižnice PU2CLR,EEPROM,Whire,Arduino.
+\subsubsection{Modul menu a ovládania(menu.h)}
+Spracúva vstup z rotačného enkodéra a implementuje 5-režimové menu:
+\begin{itemize}
+    \item \textbf{Režim hlasitosti} - ovládanie hlasitosti
+    \item \textbf{Režim frekvencie} - manuálne ladenie
+    \item \textbf{Automatické vyhľadávanie} - hľadanie staníc podľa sily signálu
+    \item \textbf{Uložené stanice} - výber z EEPROM pamäte
+    \item \textbf{Ukladanie stanice} - uloženie aktuálnej stanice
+\end{itemize}
+
+\subsubsection{EEPROM správca}
+Implementuje prácu s nevolatilnou pamäťou ESP32 pre ukladanie obľúbených staníc:
+\begin{lstlisting}[language=C++, basicstyle=\small]
+struct EEPromPreset {
+    float freq;     
+    char name[9];
+};
+\end{lstlisting}
+\newline
+Kapacita pamäte: 10 staníc, každá s veľkosťou 13 bajtov.
+
+\subsection{Komunikačné rozhrania}
+\subsubsection{SPI komunikácia s OLED displejom}
+Displej využíva plné SPI rozhranie pre rýchlu aktualizáciu. Aktualizácia
+prebieha každú sekundu alebo po zmene stavu enkodéra.
+
+\subsubsection{I2C komunikácia s RDA5807M}
+FM prijímač komunikuje cez štandardné I2C rozhranie.
+\subsubsection{Ovládanie enkodéra}
+KY-040 enkóder využíva hardvérové prerušenia pre detekciu otáčania.
+Implementovaný debounce algoritmus zabezpečuje spoľahlivú detekciu:
+\begin{itemize}
+    \item Krátke stlačenie: prepínanie režimov (1-4)
+    \item Dlhé stlačenie (1000 ms): uloženie stanice
+\end{itemize}
+
+\section{Realizácia}
+
+\subsection{Inicializácia systému}
+Po zapnutí prebieha postupná inicializácia všetkých komponentov:
+\begin{enumerate}
+    \item Serial port pre ladenie (115200 baud)
+    \item EEPROM pamäť (512 bajtov)
+    \item SPI rozhranie pre OLED displej
+    \item I2C rozhranie pre RDA5807M
+    \item GPIO piny pre enkóder s prerušeniami
+    \item Nastavenie základnej frekvencie a hlasitosti
+\end{enumerate}
+
+\subsection{Funkcia hlavnej slučky}
+Hlavná programová slučka nepretržite:
+\begin{enumerate}
+    \item Kontroluje stav enkodéra (otáčanie a tlačidlo)
+    \item Spracúva príkaz podľa aktuálneho režimu
+    \item Aktualizuje displej každú sekundu
+    \item Kontroluje watchdog timer (návrat do režimu 0 po 250 cykloch)
+    \item Periodicky zobrazuje informácie na sériovom porte
+\end{enumerate}
+
+\subsection{Algoritmy a špeciálne funkcie}
+\subsubsection{Automatické vyhľadávanie staníc}
+Proprietárny algoritmus pre hľadanie staníc s dostatočnou silou signálu:
+\begin{lstlisting}[language=C++, basicstyle=\small]
+void manualSeek(bool seekUp) {
+    uint16_t startFreq = radio.getFrequency();
+    uint16_t currentFreq = startFreq;
+    
+    for (int i = 0; i < 100; i++) {
+        currentFreq += (seekUp) ? 10 : -10;
+        if (currentFreq > 10800) currentFreq = 7600;
+        if (currentFreq < 7600) currentFreq = 10800;
+        
+        radio.setFrequency(currentFreq);
+        delay(100);
+        
+        if (radio.getRssi() > 46 && abs((int)currentFreq - (int)startFreq) >= 10) { 
+            return; 
+        }
+    }
+    radio.setFrequency(startFreq); 
+}
+\end{lstlisting}
+
+\subsubsection{Stránkovanie }
+Pre efektívne zobrazenie 10 uložených staníc na malom displeji je
+implementované stránkovanie:
+\begin{itemize}
+    \item Každá stránka zobrazuje 5 staníc
+    \item Otáčaním enkodéra sa prepínajú stránky
+    \item Aktuálna pozícia je zvýraznená invertným zobrazením
+\end{itemize}
+
+\subsubsection{Watchdog systém}
+Zabezpečuje, aby sa systém po určitej dobe nečinnosti automaticky
+vrátil do základného režimu (hlasitosť).
+
+\subsection{Riešenie problémov}
+\subsubsection{Problém s GPIO pinom 2}
+Pôvodne plánované použitie GPIO 2 pre enkóder spôsobovalo nestabilitu
+pri štarte systému, pretože tento pin má špeciálne funkcie pri bootovaní
+ESP32. Riešenie: presun na GPIO 25.
+
+\subsubsection{Limitácie knižnice PU2CLR}
+Pôvodná knižnica poskytovala funkciu automatického vyhľadávania,ktorú sa mi nepodarilo vďaka nedostatočnej dokumentácii alebo chybnej knižničnej funkcie rozbehnúť
+preto bola implementovaná vlastná verzia založená na RSSI hodnote.
+
+\section{Demonštrácia}
+Odkaz na demonštračné video: \url{https://drive.google.com/file/d/1Hj-XnyLn7RAMnIQskcYZ3GSA9kkEQ3NO/view?usp=drive_link}
+\begin{itemize}
+    \item Ukážka ovládania všetkých 5 režimov
+    \item Ukladanie a načítavanie staníc
+    \item Automatické vyhľadávanie
+\end{itemize}
+
+\section{Vyhodnotenie}
+Projekt úspešne spĺňa všetky požiadavky zadania a poskytuje plne funkčné
+digitálne FM rádio s moderným ovládaním. Hlavné prednosti implementácie:
+
+\subsection{Silné stránky}
+\begin{itemize}
+    \item Intuitívne ovládanie jedným enkóderom
+    \item Efektívne využitie malého displeja
+    \item Spoľahlivé ukladanie staníc do EEPROM
+    \item Robustný watchdog systém
+    \item Dobrá ergonómia stránkovania v menu
+\end{itemize}
+
+\subsection{Obmedzenia}
+\begin{itemize}
+    \item RDA5807M nepodporuje všetky RDS funkcie (len názov stanice)
+\end{itemize}
+
+\subsection{Možné rozšírenia}
+\begin{itemize}
+    \item digitálne potlačenie šumu (DNR)
+    \item Bluetooth audio výstup
+    \item Podpora pre SD kartu a audio súbory
+\end{itemize}
+
+\section{Záver}
+Projekt demonštruje schopnosť mikrokontroléra ESP32 slúžiť ako platforma
+pre digitálne FM rádio s pokročilými funkciami. Kombináciou komerčne
+dostupných komponentov a vlastného softvéru bolo dosiahnuté robustné
+riešenie s dobrou užívateľskou skúsenosťou.
+
+Implementácia 5-režimového menu ovládaného jediným enkóderom ukazuje
+efektívny prístup k návrhu užívateľského rozhrania pre embedded systémy.
+Watchdog systém a stránkovanie v EEPROM sú príkladmi praktických
+vylepšení, ktoré zvyšujú spoľahlivosť a použiteľnosť zariadenia.
+
+\section*{Referencie}
+\begin{itemize}
+    \item \textbf{IMP\_projekt\_board\_ESP32\_Wemos\_D1\_R32\_manual.pdf}
+    \item \textbf{PU2CLR RDA5807 Arduino Library} - https://github.com/pu2clr/AKC695X
+    \item \textbf{KY040} - https://github.com/codingABI/KY040
+    \item \textbf{Adafruit GFX Library} - Adafruit Industries
+    \item \textbf{Arduino EEPROM Library} - Arduino Foundation
+\end{itemize}
+
+
+\end{document}
